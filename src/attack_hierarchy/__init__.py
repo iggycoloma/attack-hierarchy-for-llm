@@ -8,6 +8,11 @@ Usage:
     python -m attack_hierarchy --format by-tactic --log-format json
 """
 
+from attack_hierarchy.logging_config import (
+    StructuredLogger,
+    configure_logging,
+    get_logger,
+)
 from attack_hierarchy.markdown_generator import MarkdownGenerator
 from attack_hierarchy.models import SubTechnique, Tactic, Technique
 from attack_hierarchy.stix_parser import STIXParser
@@ -19,4 +24,7 @@ __all__ = [
     "SubTechnique",
     "STIXParser",
     "MarkdownGenerator",
+    "StructuredLogger",
+    "configure_logging",
+    "get_logger",
 ]

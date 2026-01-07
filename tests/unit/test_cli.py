@@ -9,15 +9,14 @@ from unittest.mock import Mock, patch
 import pytest
 
 from attack_hierarchy.cli import (
-    JsonFormatter,
     RunMetrics,
-    StructuredLogger,
     _generate_by_tactic,
     _generate_by_technique,
     extract_mitre_version,
     run,
     validate_output_path,
 )
+from attack_hierarchy.logging_config import JsonFormatter, StructuredLogger
 from attack_hierarchy.models import SubTechnique, Tactic, Technique
 
 

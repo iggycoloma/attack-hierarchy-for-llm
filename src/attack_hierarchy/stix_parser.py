@@ -5,15 +5,13 @@ extracting tactics, techniques, and sub-techniques with their hierarchical
 relationships and additional metadata.
 """
 
-import logging
 from pathlib import Path
 from typing import Dict, Tuple
 
 from mitreattack.stix20 import MitreAttackData
 
+from attack_hierarchy.logging_config import StructuredLogger, get_default_logger
 from attack_hierarchy.models import SubTechnique, Tactic, Technique
-
-logger = logging.getLogger(__name__)
 
 
 class STIXParser:
@@ -27,13 +25,17 @@ class STIXParser:
     # Maximum input file size: 100MB (MITRE ATT&CK files are typically ~30MB)
     MAX_INPUT_SIZE = 100 * 1024 * 1024
 
-    def __init__(self, filepath: Path | str) -> None:
+    def __init__(
+        self, filepath: Path | str, logger: StructuredLogger | None = None
+    ) -> None:
         """Initialize the parser with a STIX JSON file.
 
         Args:
             filepath: Path to the STIX JSON file (e.g., tests/fixtures/enterprise-attack.json)
+            logger: Optional StructuredLogger instance. If None, uses default logger.
         """
         self.filepath = Path(filepath)
+        self._logger = logger or get_default_logger()
         self.attack_data: MitreAttackData | None = None
         self.tactics: Dict[str, Tactic] = {}
         self.techniques: Dict[str, Technique] = {}
@@ -47,7 +49,7 @@ class STIXParser:
             FileNotFoundError: If the file doesn't exist
             ValueError: If the file is too large (>100MB)
         """
-        logger.info(f"Loading STIX data from {self.filepath}")
+        self._logger.info("Loading STIX data", filepath=str(self.filepath))
 
         if not self.filepath.exists():
             raise FileNotFoundError(f"STIX file not found: {self.filepath}")
@@ -60,9 +62,9 @@ class STIXParser:
                 f"(max {self.MAX_INPUT_SIZE / (1024 * 1024):.0f}MB)"
             )
 
-        logger.info(f"File size: {file_size / (1024 * 1024):.1f}MB")
+        self._logger.info("File size validated", size_mb=round(file_size / (1024 * 1024), 1))
         self.attack_data = MitreAttackData(str(self.filepath))
-        logger.info("Loaded STIX data using mitreattack-python")
+        self._logger.info("Loaded STIX data using mitreattack-python")
 
     def parse(self) -> Tuple[Dict[str, Tactic], Dict[str, Technique], Dict[str, SubTechnique]]:
         """Parse STIX objects and extract the ATT&CK hierarchy.
@@ -76,16 +78,17 @@ class STIXParser:
 
         assert self.attack_data is not None  # For type checker
 
-        logger.info("Parsing STIX objects...")
+        self._logger.info("Parsing STIX objects")
 
         self._parse_tactics()
         self._parse_techniques()
         self._parse_subtechniques()
 
-        logger.info(
-            f"Parsed {len(self.tactics)} tactics, "
-            f"{len(self.techniques)} techniques, "
-            f"{len(self.subtechniques)} sub-techniques"
+        self._logger.info(
+            "Parsing complete",
+            tactics=len(self.tactics),
+            techniques=len(self.techniques),
+            subtechniques=len(self.subtechniques),
         )
 
         return self.tactics, self.techniques, self.subtechniques
@@ -110,7 +113,7 @@ class STIXParser:
             self.tactics[tactic_id] = tactic
             # Build phase-to-tactic cache for O(1) lookups
             self._phase_to_tactic_cache[tactic.kill_chain_phase] = tactic_id
-            logger.debug(f"Parsed tactic: {tactic_id} - {tactic.name}")
+            self._logger.debug("Parsed tactic", tactic_id=tactic_id, name=tactic.name)
 
     def _parse_techniques(self) -> None:
         """Parse all techniques (excluding sub-techniques) from the STIX data."""
@@ -149,7 +152,7 @@ class STIXParser:
             )
 
             self.techniques[technique_id] = technique
-            logger.debug(f"Parsed technique: {technique_id} - {technique.name}")
+            self._logger.debug("Parsed technique", technique_id=technique_id, name=technique.name)
 
     def _parse_subtechniques(self) -> None:
         """Parse all sub-techniques from the STIX data."""
@@ -177,7 +180,9 @@ class STIXParser:
             )
 
             self.subtechniques[subtechnique_id] = subtechnique
-            logger.debug(f"Parsed sub-technique: {subtechnique_id} - {subtechnique.name}")
+            self._logger.debug(
+                "Parsed sub-technique", subtechnique_id=subtechnique_id, name=subtechnique.name
+            )
 
     def _get_attack_id(self, stix_obj: dict) -> str:
         """Extract the MITRE ATT&CK ID from a STIX object.
@@ -228,7 +233,9 @@ class STIXParser:
                 if mitigation_id and mitigation_name:
                     mitigations.append((mitigation_id, mitigation_name))
         except Exception as e:
-            logger.debug(f"Could not get mitigations for {stix_obj.get('id')}: {e}")
+            self._logger.debug(
+                "Could not get mitigations", stix_id=stix_obj.get("id"), error=str(e)
+            )
 
         return mitigations
 
@@ -254,7 +261,9 @@ class STIXParser:
                 if group_id and group_name:
                     groups.append((group_id, group_name))
         except Exception as e:
-            logger.debug(f"Could not get groups for {stix_obj.get('id')}: {e}")
+            self._logger.debug(
+                "Could not get groups", stix_id=stix_obj.get("id"), error=str(e)
+            )
 
         return groups
 
@@ -280,7 +289,9 @@ class STIXParser:
                 if sw_id and sw_name:
                     software.append((sw_id, sw_name))
         except Exception as e:
-            logger.debug(f"Could not get software for {stix_obj.get('id')}: {e}")
+            self._logger.debug(
+                "Could not get software", stix_id=stix_obj.get("id"), error=str(e)
+            )
 
         return software
 

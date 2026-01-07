@@ -5,13 +5,11 @@ optimized for LLM consumption, with clear hierarchical relationships and
 explicit IDs for reference.
 """
 
-import logging
 from pathlib import Path
 from typing import Dict, List
 
+from attack_hierarchy.logging_config import StructuredLogger, get_default_logger
 from attack_hierarchy.models import SubTechnique, Tactic, Technique
-
-logger = logging.getLogger(__name__)
 
 
 class MarkdownGenerator:
@@ -49,6 +47,7 @@ class MarkdownGenerator:
         tactics: Dict[str, Tactic],
         techniques: Dict[str, Technique],
         subtechniques: Dict[str, SubTechnique],
+        logger: StructuredLogger | None = None,
     ) -> None:
         """Initialize the generator with parsed ATT&CK data.
 
@@ -56,10 +55,12 @@ class MarkdownGenerator:
             tactics: Dictionary of tactics keyed by ID
             techniques: Dictionary of techniques keyed by ID
             subtechniques: Dictionary of sub-techniques keyed by ID
+            logger: Optional StructuredLogger instance. If None, uses default logger.
         """
         self.tactics = tactics
         self.techniques = techniques
         self.subtechniques = subtechniques
+        self._logger = logger or get_default_logger()
 
         # Build reverse lookup indexes for O(1) access
         self._tactic_to_techniques: Dict[str, List[Technique]] = {}
@@ -99,14 +100,14 @@ class MarkdownGenerator:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        logger.info(f"Generating Markdown to {output_path}")
+        self._logger.info("Generating Markdown", output_path=str(output_path))
 
         content = self._build_markdown()
 
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(content)
 
-        logger.info(f"Markdown generated successfully: {output_path}")
+        self._logger.info("Markdown generated successfully", output_path=str(output_path))
 
     def _build_markdown(self) -> str:
         """Build the complete Markdown content.
@@ -182,7 +183,7 @@ class MarkdownGenerator:
         tactic_techniques = self.get_techniques_for_tactic(tactic.id)
 
         if not tactic_techniques:
-            logger.warning(f"No techniques found for tactic {tactic.id}")
+            self._logger.warning("No techniques found for tactic", tactic_id=tactic.id)
             return
 
         for technique in tactic_techniques:
