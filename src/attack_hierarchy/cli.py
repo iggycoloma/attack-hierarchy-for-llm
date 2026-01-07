@@ -7,16 +7,15 @@ This module provides production-grade CLI functionality including:
 - Metrics emission for observability
 """
 
-import json
 import logging
-import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from attack_hierarchy import MarkdownGenerator, STIXParser
+from attack_hierarchy.logging_config import StructuredLogger, configure_logging
 
 
 @dataclass
@@ -37,86 +36,6 @@ class RunMetrics:
     mitre_version: str = ""
     success: bool = False
     error: str = ""
-
-
-class StructuredLogger:
-    """Logger that supports both text and JSON output formats."""
-
-    def __init__(self, name: str, log_format: str = "text", level: int = logging.INFO) -> None:
-        self.logger = logging.getLogger(name)
-        self.logger.setLevel(level)
-        self.logger.propagate = False  # Prevent duplicate logs from root logger
-        self.log_format = log_format
-        self._setup_handler()
-
-    def _setup_handler(self) -> None:
-        """Configure the appropriate handler based on format."""
-        # Only configure if not already set up (prevents issues with multiple instantiations)
-        if self.logger.handlers:
-            return
-
-        handler = logging.StreamHandler(sys.stderr)
-        handler.setLevel(self.logger.level)
-
-        if self.log_format == "json":
-            handler.setFormatter(JsonFormatter())
-        else:
-            handler.setFormatter(
-                logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-            )
-
-        self.logger.addHandler(handler)
-
-    def info(self, message: str, **kwargs: Any) -> None:
-        """Log info message with optional structured data."""
-        self._log(logging.INFO, message, kwargs)
-
-    def warning(self, message: str, **kwargs: Any) -> None:
-        """Log warning message with optional structured data."""
-        self._log(logging.WARNING, message, kwargs)
-
-    def error(self, message: str, **kwargs: Any) -> None:
-        """Log error message with optional structured data."""
-        self._log(logging.ERROR, message, kwargs)
-
-    def debug(self, message: str, **kwargs: Any) -> None:
-        """Log debug message with optional structured data."""
-        self._log(logging.DEBUG, message, kwargs)
-
-    def _log(self, level: int, message: str, extra: dict[str, Any]) -> None:
-        """Internal logging with structured data support."""
-        if self.log_format == "json" and extra:
-            self.logger.log(level, message, extra={"structured_data": extra})
-        else:
-            if extra:
-                message = f"{message} | {extra}"
-            self.logger.log(level, message)
-
-    def metrics(self, metrics: RunMetrics) -> None:
-        """Emit metrics as a structured log entry."""
-        if self.log_format == "json":
-            self.logger.info("run_metrics", extra={"structured_data": asdict(metrics)})
-        else:
-            self.logger.info(f"Metrics: {asdict(metrics)}")
-
-
-class JsonFormatter(logging.Formatter):
-    """JSON log formatter for structured logging."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        """Format log record as JSON."""
-        log_data = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-
-        # Add structured data if present
-        if hasattr(record, "structured_data"):
-            log_data["data"] = record.structured_data
-
-        return json.dumps(log_data)
 
 
 def validate_output_path(path: Path) -> Path:
@@ -197,7 +116,7 @@ def run(  # pylint: disable=too-many-statements
         Exit code (0 for success, 1 for error)
     """
     level = logging.DEBUG if verbose else logging.INFO
-    logger = StructuredLogger("attack_hierarchy", log_format=log_format, level=level)
+    logger = configure_logging(log_format=log_format, level=level)
 
     metrics = RunMetrics(
         start_time=datetime.now(timezone.utc).isoformat(),
@@ -239,7 +158,7 @@ def run(  # pylint: disable=too-many-statements
 
         # Parse STIX data
         logger.info("Parsing STIX data")
-        stix_parser = STIXParser(input_path)
+        stix_parser = STIXParser(input_path, logger=logger)
         tactics, techniques, subtechniques = stix_parser.parse()
 
         metrics.tactics_count = len(tactics)
@@ -256,7 +175,7 @@ def run(  # pylint: disable=too-many-statements
         )
 
         # Generate output based on format
-        generator = MarkdownGenerator(tactics, techniques, subtechniques)
+        generator = MarkdownGenerator(tactics, techniques, subtechniques, logger=logger)
 
         if output_format == "single":
             generator.generate(output_path)
@@ -382,7 +301,7 @@ def _generate_by_tactic(
 
         file_count += 1
         total_bytes += file_path.stat().st_size
-        logger.debug(f"Generated {filename}", bytes=file_path.stat().st_size)
+        logger.debug("Generated tactic file", filename=filename, bytes=file_path.stat().st_size)
 
     # Also generate an index file
     index_lines = ["# MITRE ATT&CK Tactics Index", ""]
@@ -478,6 +397,6 @@ def _generate_by_technique(
     file_count += 1
     total_bytes += index_path.stat().st_size
 
-    logger.debug(f"Generated {file_count} technique files")
+    logger.debug("Generated technique files", file_count=file_count)
 
     return file_count, total_bytes
